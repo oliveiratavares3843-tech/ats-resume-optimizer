@@ -59,7 +59,7 @@ with st.sidebar:
     api_key = st.text_input("Gemini API Key", type="password")
 
   modelo = st.selectbox(
-      "Modelo", ["gemini-2.5-flash", "gemini-2.5-pro"], index=0
+      "Modelo", ["gemini-2.5-flash", "gemini-2.5-flash"], index=0
   )
 
   st.divider()
