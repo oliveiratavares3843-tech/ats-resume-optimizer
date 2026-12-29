@@ -8,8 +8,10 @@ import streamlit as st
 
 st.set_page_config(page_title="Copiloto Gupy", page_icon="🎯", layout="wide")
 
+if "dataset_registros" not in st.session_state:
+  st.session_state["dataset_registros"] = []
 
-# Estrutura de saída garantida via Pydantic
+
 class AnaliseGupy(BaseModel):
   score_aderencia: int = Field(
       description="Nota de 0 a 100 de aderência real entre currículo e vaga."
@@ -46,7 +48,6 @@ class AnaliseGupy(BaseModel):
   )
 
 
-# Barra lateral: Configuração da API e Exportação
 with st.sidebar:
   st.header("Configuração")
   api_key_secret = st.secrets.get(
@@ -64,18 +65,18 @@ with st.sidebar:
 
   st.divider()
   st.header("Exportar Dataset")
-  arquivo_dataset = "ats_matching_dataset.jsonl"
-  if os.path.exists(arquivo_dataset):
-    with open(arquivo_dataset, "rb") as f:
-      st.download_button(
-          label="📥 Baixar Dataset (.jsonl)",
-          data=f,
-          file_name=arquivo_dataset,
-          mime="application/json",
-          use_container_width=True,
-      )
+  qtd = len(st.session_state["dataset_registros"])
+  if qtd > 0:
+    conteudo_jsonl = "\n".join(st.session_state["dataset_registros"]) + "\n"
+    st.download_button(
+        label=f"📥 Baixar Dataset ({qtd} registros)",
+        data=conteudo_jsonl.encode("utf-8"),
+        file_name="ats_matching_dataset.jsonl",
+        mime="application/jsonl",
+        use_container_width=True,
+    )
   else:
-    st.caption("Nenhuma análise salva no arquivo ainda.")
+    st.caption("Gere uma análise para habilitar o download.")
 
 st.title("🎯 Copiloto de Otimização para Gupy")
 st.markdown(
@@ -145,7 +146,6 @@ if st.button(
 
         resultado = AnaliseGupy.model_validate_json(response.text)
 
-        # Salva automaticamente no arquivo .jsonl para compor o dataset
         registro = {
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "language": "pt-BR",
@@ -156,12 +156,24 @@ if st.button(
             },
             "output": resultado.model_dump(),
         }
-        with open(arquivo_dataset, "a", encoding="utf-8") as f:
-          f.write(json.dumps(registro, ensure_ascii=False) + "\n")
+        st.session_state["dataset_registros"].append(
+            json.dumps(registro, ensure_ascii=False)
+        )
 
         st.divider()
         st.subheader(f"📊 Aderência Estimada: {resultado.score_aderencia}%")
         st.progress(resultado.score_aderencia / 100)
+
+        conteudo_atual = "\n".join(st.session_state["dataset_registros"]) + "\n"
+        st.download_button(
+            label=(
+                "📥 Baixar Dataset Atualizado"
+                f" ({len(st.session_state['dataset_registros'])} registros)"
+            ),
+            data=conteudo_atual.encode("utf-8"),
+            file_name="ats_matching_dataset.jsonl",
+            mime="application/jsonl",
+        )
 
         tab1, tab2, tab3, tab4 = st.tabs([
             "📝 Resumo e Experiências (Copiar)",
@@ -190,3 +202,4 @@ if st.button(
 
       except Exception as e:
         st.error(f"Erro ao processar: {e}")
+
