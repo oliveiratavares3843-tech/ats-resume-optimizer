@@ -1,104 +1,12 @@
-import hashlib
+from datetime import datetime
+import json
 import os
-import gspread
 from google import genai
 from google.genai import types
 from pydantic import BaseModel, Field
 import streamlit as st
 
-# 1. Configuração única da página
 st.set_page_config(page_title="Copiloto Gupy", page_icon="🎯", layout="wide")
-
-
-
-
-@st.cache_resource
-def conectar_planilha():
-  credenciais = dict(st.secrets["gcp_service_account"])
-  gc = gspread.service_account_from_dict(credenciais)
-  return gc.open("Clientes_Aderencia").sheet1
-
-
-def buscar_usuario(sheet, email: str):
-  registros = sheet.get_all_records()
-  for idx, row in enumerate(
-      registros, start=2
-  ): # Linha 1 é o cabeçalho da planilha
-    if str(row["email"]).strip().lower() == email.strip().lower():
-      return idx, row
-  return None, None
-
-
-# --- CONTROLE DE SESSÃO ---
-if "logado" not in st.session_state:
-  st.session_state["logado"] = False
-
-# --- TELA DE LOGIN / CADASTRO (ANTES DE ENTRAR NO SISTEMA) ---
-if not st.session_state["logado"]:
-  st.title("🎯 Copiloto de Otimização para Gupy")
-  st.markdown(
-      "Descubra sua aderência real às vagas e gere campos otimizados para"
-      " passar nos filtros (ATS) sem inventar informações."
-  )
-
-  aba_login, aba_cadastro = st.tabs(["Entrar", "Criar Conta (3 Testes Grátis)"])
-
-  with aba_login:
-    with st.form("form_login"):
-      email_login = st.text_input("E-mail")
-      senha_login = st.text_input("Senha", type="password")
-      btn_entrar = st.form_submit_button("Entrar", type="primary")
-
-      if btn_entrar:
-        try:
-          sheet = conectar_planilha()
-          linha, user = buscar_usuario(sheet, email_login)
-          if user and str(user["senha"]) == gerar_hash(senha_login):
-            st.session_state["logado"] = True
-            st.session_state["email"] = user["email"]
-            st.session_state["linha"] = linha
-            st.session_state["plano"] = str(user["plano"]).strip().lower()
-            st.session_state["creditos"] = int(user["creditos"])
-            st.rerun()
-          else:
-            st.error("E-mail ou senha incorretos.")
-        except Exception as e:
-          st.error(f"Erro ao conectar ao banco de dados: {e}")
-
-  with aba_cadastro:
-    with st.form("form_cadastro"):
-      novo_email = st.text_input("Seu melhor E-mail")
-      nova_senha = st.text_input("Crie uma Senha", type="password")
-      btn_cadastrar = st.form_submit_button("Criar Conta Grátis")
-
-      if btn_cadastrar:
-        if novo_email.strip() and nova_senha.strip():
-          try:
-            sheet = conectar_planilha()
-            linha, user = buscar_usuario(sheet, novo_email)
-            if user:
-              st.warning("Este e-mail já está cadastrado. Acesse a aba Entrar.")
-            else:
-              sheet.append_row([
-                  novo_email.strip().lower(),
-                  gerar_hash(nova_senha),
-                  "gratis",
-                  3,
-              ])
-              st.success(
-                  "Conta criada com 3 análises grátis! Faça login na aba"
-                  " 'Entrar'."
-              )
-          except Exception as e:
-            st.error(f"Erro ao cadastrar: {e}")
-        else:
-          st.warning("Preencha o e-mail e a senha.")
-
-  st.stop() # Bloqueia o restante do app até o login ser concluído
-
-# =====================================================================
-# ÁREA LOGADA (SEU SISTEMA ORIGINAL INTEGRADO)
-# =====================================================================
 
 
 # Estrutura de saída garantida via Pydantic
@@ -138,24 +46,9 @@ class AnaliseGupy(BaseModel):
   )
 
 
-# Barra lateral: Dados da conta do cliente e configuração
+# Barra lateral: Configuração da API e Exportação
 with st.sidebar:
-  st.header("Sua Conta")
-  st.write(f"👤 **{st.session_state['email']}**")
-  st.write(f"🏷️ Plano: **{st.session_state['plano'].upper()}**")
-
-  if st.session_state["plano"] == "gratis":
-    st.write(f"🎟️ Análises restantes: **{st.session_state['creditos']}**")
-  else:
-    st.write("🎟️ Análises: **Ilimitadas**")
-
-  if st.button("Sair da Conta", use_container_width=True):
-    st.session_state["logado"] = False
-    st.rerun()
-
-  st.divider()
   st.header("Configuração")
-  # Puxa automaticamente dos Secrets do Streamlit Cloud (cliente não precisa digitar)
   api_key_secret = st.secrets.get(
       "GEMINI_API_KEY", os.getenv("GEMINI_API_KEY", "")
   )
@@ -169,24 +62,20 @@ with st.sidebar:
       "Modelo", ["gemini-2.5-flash", "gemini-2.5-pro"], index=0
   )
 
-# Paywall: Bloqueia se acabaram os 3 testes gratuitos
-if (
-    st.session_state["plano"] == "gratis"
-    and st.session_state["creditos"] <= 0
-):
-  st.warning("⚠️ Você utilizou todas as suas 3 análises gratuitas!")
-  st.subheader("🚀 Desbloqueie o Acesso Ilimitado por 30 dias")
-  st.write(
-      "Continue analisando vagas e gerando currículos otimizados para"
-      " conquistar sua entrevista."
-  )
-  st.info("💰 **Valor Promocional de Lançamento:** R$ 29,90 (Pix único)")
-  st.code("88841600144", language="text")
-  st.markdown(
-      "[📲 Enviar comprovante no WhatsApp para liberação"
-      " imediata](5561991263988)"
-  )
-  st.stop()
+  st.divider()
+  st.header("Exportar Dataset")
+  arquivo_dataset = "ats_matching_dataset.jsonl"
+  if os.path.exists(arquivo_dataset):
+    with open(arquivo_dataset, "rb") as f:
+      st.download_button(
+          label="📥 Baixar Dataset (.jsonl)",
+          data=f,
+          file_name=arquivo_dataset,
+          mime="application/json",
+          use_container_width=True,
+      )
+  else:
+    st.caption("Nenhuma análise salva no arquivo ainda.")
 
 st.title("🎯 Copiloto de Otimização para Gupy")
 st.markdown(
@@ -194,7 +83,6 @@ st.markdown(
     " **estritamente** no seu histórico real."
 )
 
-# Colunas principais: Entrada de dados
 col1, col2 = st.columns(2)
 
 with col1:
@@ -217,14 +105,13 @@ with col2:
       placeholder="Cole todo o texto da página da vaga na Gupy...",
   )
 
-# Botão de execução
 if st.button(
     "Analisar Aderência e Gerar Campos", type="primary", use_container_width=True
 ):
   if not api_key:
-    st.error("API Key do Gemini não configurada nos Secrets do sistema.")
+    st.error("Insira sua API Key do Gemini na barra lateral ou nos Secrets.")
   elif not curriculo_base.strip() or not descricao_vaga.strip():
-    st.warning("Preencha tanto o seu currículo base quanto a descrição da vaga.")
+    st.warning("Preencha tanto o currículo base quanto a descrição da vaga.")
   else:
     with st.spinner("Analisando requisitos e otimizando textos..."):
       try:
@@ -258,25 +145,31 @@ if st.button(
 
         resultado = AnaliseGupy.model_validate_json(response.text)
 
-        # Desconta 1 crédito do plano gratuito na planilha
-        if st.session_state["plano"] == "gratis":
-          novo_saldo = max(0, st.session_state["creditos"] - 1)
-          st.session_state["creditos"] = novo_saldo
-          sheet = conectar_planilha()
-          sheet.update_cell(st.session_state["linha"], 4, novo_saldo)
+        # Salva automaticamente no arquivo .jsonl para compor o dataset
+        registro = {
+            "timestamp": datetime.utcnow().isoformat(),
+            "language": "pt-BR",
+            "domain": "ATS Recruitment & Resume Optimization",
+            "input": {
+                "resume": curriculo_base,
+                "job_description": descricao_vaga,
+            },
+            "output": resultado.model_dump(),
+        }
+        with open(arquivo_dataset, "a", encoding="utf-8") as f:
+          f.write(json.dumps(registro, ensure_ascii=False) + "\n")
 
         st.divider()
         st.subheader(f"📊 Aderência Estimada: {resultado.score_aderencia}%")
         st.progress(resultado.score_aderencia / 100)
 
-        # Exibição dos resultados em abas organizadas
         tab1, tab2, tab3, tab4 = st.tabs([
             "📝 Resumo e Experiências (Copiar)",
             "🏷️ Habilidades (Tags)",
             "⚠️ Requisitos Eliminatórios",
             "💡 Dicas para Etapas",
         ])
-                                        
+
         with tab1:
           st.markdown("**Campo: Apresente-se / Resumo Profissional**")
           st.code(resultado.resumo_profissional, language="text")
@@ -297,7 +190,4 @@ if st.button(
 
       except Exception as e:
         st.error(f"Erro ao processar: {e}")
-
-
-
 
