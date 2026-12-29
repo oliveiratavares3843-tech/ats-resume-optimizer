@@ -10,9 +10,6 @@ import streamlit as st
 st.set_page_config(page_title="Copiloto Gupy", page_icon="🎯", layout="wide")
 
 
-# --- FUNÇÕES DE SEGURANÇA E BANCO (GOOGLE SHEETS) ---
-def gerar_hash(senha: str) -> str:
-  return hashlib.sha256(senha.encode()).hexdigest()
 
 
 @st.cache_resource
