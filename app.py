@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 import json
 import os
 from google import genai
@@ -59,7 +59,7 @@ with st.sidebar:
     api_key = st.text_input("Gemini API Key", type="password")
 
   modelo = st.selectbox(
-      "Modelo", ["gemini-2.5-flash", "gemini-2.5-flash"], index=0
+      "Modelo", ["gemini-3.5-flash-lite", "gemini-3.5-flash"], index=0
   )
 
   st.divider()
@@ -147,7 +147,7 @@ if st.button(
 
         # Salva automaticamente no arquivo .jsonl para compor o dataset
         registro = {
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
             "language": "pt-BR",
             "domain": "ATS Recruitment & Resume Optimization",
             "input": {
@@ -190,4 +190,3 @@ if st.button(
 
       except Exception as e:
         st.error(f"Erro ao processar: {e}")
-
